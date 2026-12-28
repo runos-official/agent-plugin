@@ -5,6 +5,16 @@ All notable changes to the RunOS agent plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the plugin uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The check at the start of a session recognises a current `runos login` sign-in.
+  Before, it said that no RunOS credential was found.
+- A sign-in that an older CLI version stored no longer counts as a credential,
+  because the RunOS identity service replaces it. The check tells the user to run
+  `runos login`.
+
 ## [0.1.4] - 2026-09-02
 
 ### Changed

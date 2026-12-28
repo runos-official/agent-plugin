@@ -21,12 +21,11 @@ valid session on disk:
     through an unroutable RFC 5737 address   authenticated: false
                                              authErrorKind: network
 
-10 seconds is the only timeout on that path. `internal/auth/firebase.go` builds
-`http.Client{Timeout: 10 * time.Second}` and `RefreshIDToken` makes one POST
-with no retries, so 50 s would need five such calls. The CONCLUSION the table
-was offered for is sound and holds independently: `cmd/status.go` calls
-`auth.RefreshIDToken` before it answers, so `runos status` is not network free
-and must not be a session-start probe. `com.cursor/hooks/binary-check.sh` reads
+10 seconds was the only timeout on that path in the CLI version measured, and it
+made one request with no retries, so 50 s would need five such calls. The
+CONCLUSION the table was offered for is sound and holds independently:
+`runos status` asks the identity service for a token before it answers, so it is
+not network free and must not be a session-start probe. `com.cursor/hooks/binary-check.sh` reads
 the config file instead.
 
 The earlier version also claimed the string `deny` did not appear in
@@ -182,8 +181,8 @@ own error text and the fix.
 
 Also asserted: the install commands are present in both missing-binary messages,
 both URLs return HTTP 200, the old "point the user at the RunOS install
-instructions rather than guessing a command" wording is gone, a `firebase` block
-with no refresh token does NOT read as a credential, the hook never exits
+instructions rather than guessing a command" wording is gone, the sign-in of an
+older CLI version does NOT read as a credential, the hook never exits
 non-zero, its output is always valid JSON, and it never prints a value from the
 config or the environment (asserted with marker values planted in both).
 

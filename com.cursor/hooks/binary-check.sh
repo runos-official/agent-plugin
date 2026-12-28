@@ -36,20 +36,21 @@
 #
 # THE PROBE IS NETWORK FREE
 # -------------------------
-# `runos status` is NOT usable here. cmd/status.go calls auth.RefreshIDToken on
-# the interactive sign-in path, so it refreshes the token against the identity
-# provider before it answers. Measured on this machine with a valid session:
-# 2131, 2275 and 2338 ms online, and 10042 ms with the network blackholed
-# through an unroutable address, which is the single 10 s http.Client timeout in
-# internal/auth/firebase.go. It also answers authenticated:false whenever the
-# network is absent, for a user who is perfectly signed in.
+# `runos status` is NOT usable here. For a browser sign-in it asks the identity
+# service for a token before it answers, so it costs a network round trip and
+# waits for a timeout when the network is absent. It then answers
+# authenticated:false for a user who is perfectly signed in.
 #
-# This script reads the config file instead and applies the same presence test
-# the CLI's own network-free predicate applies:
+# This script reads the config file instead and looks only for the presence of
+# one of these:
 #
 #   RUNOS_API_KEY set and not blank            -> credentials present
 #   config api_key set and not blank           -> credentials present
-#   config firebase present AND refresh_token  -> credentials present
+#   config roid.person_id set and not empty    -> credentials present
+#
+# The `roid` object is the record that `runos login` writes. A sign-in that an
+# older CLI version stored (a `firebase` object and a refresh_token) is retired,
+# so it counts as no credential and the user is told to sign in.
 #
 # Presence, not validity. An expired session still reads as present, and the
 # tool call is what discovers otherwise. That is the correct trade here, and the
@@ -128,17 +129,16 @@ else
 	if [ -r "$cfg" ]; then
 		raw=$(tr -d '\r\n' <"$cfg" 2>/dev/null)
 
-		# The nested firebase object carries its own api_key, which is a
-		# project identifier and not a credential. Remove that object
-		# before looking for the top-level api_key, so the two are never
-		# confused. The firebase object holds only flat string fields, so
-		# a brace-to-brace cut is exact here.
+		# A config of an older CLI version can still hold a firebase
+		# object. The api_key in it is a project identifier and not a
+		# credential. Remove that object before looking for the top-level
+		# api_key, so the two are never confused. The object holds only
+		# flat string fields, so a brace-to-brace cut is exact here.
 		stripped=$(printf '%s' "$raw" | sed 's/"firebase"[[:space:]]*:[[:space:]]*{[^}]*}//g')
 
 		if printf '%s' "$stripped" | grep -q '"api_key"[[:space:]]*:[[:space:]]*"[^"]'; then
 			have_creds="yes"
-		elif printf '%s' "$raw" | grep -q '"firebase"[[:space:]]*:' &&
-			printf '%s' "$raw" | grep -q '"refresh_token"[[:space:]]*:[[:space:]]*"[^"]'; then
+		elif printf '%s' "$raw" | grep -q '"roid"[[:space:]]*:[[:space:]]*{[^}]*"person_id"[[:space:]]*:[[:space:]]*"[^"]'; then
 			have_creds="yes"
 		fi
 	fi

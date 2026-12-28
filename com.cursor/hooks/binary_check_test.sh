@@ -15,10 +15,17 @@ fail=0
 SB=$(mktemp -d)
 trap 'rm -rf "$SB"' EXIT INT TERM
 
-# A HOME with a Firebase session on disk.
+# A HOME with a sign-in on disk, in the layout `runos login` writes. The secrets
+# are in the credential store of the operating system, not in this file.
 mkdir -p "$SB/home_session/.runos"
 cat >"$SB/home_session/.runos/config.json" <<'JSON'
-{"account_id":"aaaaa","firebase":{"api_key":"project-identifier-not-a-credential"},"refresh_token":"a-refresh-token"}
+{
+  "account_id": "aaaaa",
+  "roid": {
+    "issuer": "https://id.example.com",
+    "person_id": "person-example"
+  }
+}
 JSON
 
 # A HOME with a stored PAT.
@@ -27,13 +34,17 @@ cat >"$SB/home_pat/.runos/config.json" <<'JSON'
 {"account_id":"aaaaa","api_key":"a-stored-pat"}
 JSON
 
-# A HOME with a config that has a firebase block but NO refresh token. The
-# firebase block carries its own api_key, which is a project identifier. It
-# must NOT be read as a credential.
-mkdir -p "$SB/home_firebase_only/.runos"
-cat >"$SB/home_firebase_only/.runos/config.json" <<'JSON'
-{"account_id":"aaaaa","firebase":{"api_key":"project-identifier-not-a-credential"}}
+# A HOME with the sign-in of an older CLI version. It is retired, so it is no
+# credential any more, and the api_key in it is a project identifier that never
+# was one.
+mkdir -p "$SB/home_old_sign_in/.runos"
+cat >"$SB/home_old_sign_in/.runos/config.json" <<'JSON'
+{"account_id":"aaaaa","firebase":{"api_key":"project-identifier-not-a-credential"},"refresh_token":"an-old-token"}
 JSON
+
+# A HOME with a sign-in record that names no person: signed out.
+mkdir -p "$SB/home_no_person/.runos"
+printf '%s\n' '{"account_id":"aaaaa","roid":{"issuer":"https://id.example.com","person_id":""}}' >"$SB/home_no_person/.runos/config.json"
 
 # A HOME with nothing.
 mkdir -p "$SB/home_empty"
@@ -156,13 +167,16 @@ want "binary present, no credential" "no RunOS credential was found" \
 	"$SB/home_empty" "$SB/bin_yes"
 want "binary present, no credential: names runos login" "runos login" \
 	"$SB/home_empty" "$SB/bin_yes"
-want "a firebase block with no refresh token is NOT a credential" \
+want "the sign-in of an older CLI version is NOT a credential" \
 	"no RunOS credential was found" \
-	"$SB/home_firebase_only" "$SB/bin_yes"
+	"$SB/home_old_sign_in" "$SB/bin_yes"
+want "a sign-in record without a person is NOT a credential" \
+	"no RunOS credential was found" \
+	"$SB/home_no_person" "$SB/bin_yes"
 
 # --------------------------------------------------------- credential present
 
-reject "a Firebase session reads as present" "no RunOS credential was found" \
+reject "a sign-in reads as present" "no RunOS credential was found" \
 	"$SB/home_session" "$SB/bin_yes"
 reject "a stored PAT reads as present" "no RunOS credential was found" \
 	"$SB/home_pat" "$SB/bin_yes"
@@ -192,7 +206,7 @@ fi
 
 # ---------------------------------------------------------- always valid JSON
 
-for h in "$SB/home_session" "$SB/home_empty" "$SB/home_pat" "$SB/home_firebase_only"; do
+for h in "$SB/home_session" "$SB/home_empty" "$SB/home_pat" "$SB/home_old_sign_in"; do
 	for b in "$SB/bin_yes" "$SB/bin_no"; do
 		out=$(env -i HOME="$h" PATH="$b:/usr/bin:/bin" sh "$HOOK" </dev/null 2>/dev/null)
 		if [ -z "$out" ] || printf '%s' "$out" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null; then
@@ -234,11 +248,11 @@ mkdir -p "$SB/home_marked/.runos"
 	kv account_id aaaaa
 	printf ','
 	kv api"_"key "${M}A"
-	printf ',%sfirebase%s:{' "$Q" "$Q"
-	kv api"_"key "${M}B"
-	printf '},'
-	kv refresh"_"token "${M}C"
-	printf '}\n'
+	printf ',%sroid%s:{' "$Q" "$Q"
+	kv person"_"id "${M}B"
+	printf ','
+	kv generation "${M}C"
+	printf '}}\n'
 } >"$SB/home_marked/.runos/config.json"
 out=$(env -i HOME="$SB/home_marked" PATH="$SB/bin_yes:/usr/bin:/bin" RUNOS_API_KEY="${M}D" sh "$HOOK" </dev/null 2>&1)
 case "$out" in
